@@ -1,0 +1,14 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Studeaze (with API Key)",
+            "request": "launch",
+            "type": "dart",
+            "args": [
+                "--dart-define",
+                "GROQ_API_KEY=YOUR_GROQ_API_KEY_HERE"
+            ]
+        }
+    ]
+}
