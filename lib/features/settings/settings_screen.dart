@@ -2,16 +2,35 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../../core/config/api_config.dart';
 import '../../../core/providers/app_provider.dart';
 import '../../../core/providers/subject_provider.dart';
 import '../../../core/providers/schedule_provider.dart';
+import '../../../core/providers/analytics_provider.dart';
+import '../../../core/providers/flashcard_provider.dart';
 import '../../../core/models/app_models.dart';
 import '../../../core/theme/app_theme.dart';
 import '../auth/login_screen.dart';
 import 'edit_profile_screen.dart';
+import 'widgets/archive_term_dialog.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
+
+  void _clearAllProviders(BuildContext context) {
+    context.read<SubjectProvider>().clear();
+    context.read<ScheduleProvider>().clear();
+    context.read<AnalyticsProvider>().clear();
+    context.read<FlashcardProvider>().clear();
+  }
+
+  Future<void> _launchUrl(String url) async {
+    final uri = Uri.parse(url);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -24,28 +43,22 @@ class SettingsScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          // Profile card
           _buildProfileCard(context, user, appProv),
           const SizedBox(height: 16),
-          // Exam settings
           _buildSection(context, 'Exam Settings', [
-            _buildInfoTile(
-                Icons.school_outlined, 'Exam Type', user.examType),
+            _buildInfoTile(Icons.school_outlined, 'Exam Type', user.examType),
             _buildInfoTile(
                 Icons.calendar_today_outlined,
                 'Exam Date',
                 user.examDate != null
                     ? DateFormat('MMMM d, yyyy').format(user.examDate!)
                     : 'Not set'),
-            _buildInfoTile(
-                Icons.bar_chart_outlined, 'Prep Level',
+            _buildInfoTile(Icons.bar_chart_outlined, 'Prep Level',
                 _prepLabel(user.prepLevel)),
-            _buildInfoTile(
-                Icons.timer_outlined, 'Daily Study',
+            _buildInfoTile(Icons.timer_outlined, 'Daily Study',
                 '${user.dailyStudyHours.toStringAsFixed(1)} hrs/day'),
           ]),
           const SizedBox(height: 16),
-          // Actions
           _buildSection(context, 'Study Plan', [
             _buildActionTile(
               context,
@@ -59,6 +72,7 @@ class SettingsScreen extends StatelessWidget {
                 await appProv.generateStudyPlan();
                 await subjectProv.loadSubjects(appProv.currentUser!.id);
                 await scheduleProv.loadForToday(appProv.currentUser!.id);
+                await scheduleProv.loadAllTasks(appProv.currentUser!.id);
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
@@ -74,17 +88,64 @@ class SettingsScreen extends StatelessWidget {
               'Archive Current Semester',
               'Clear active subjects and save to history',
               Colors.orange,
-              () => _showArchiveDialog(context, appProv),
+              () => showArchiveTermDialog(
+                context,
+                onArchive: (termName) async {
+                  final userId = appProv.currentUser!.id;
+                  await context
+                      .read<SubjectProvider>()
+                      .archiveCurrentTerm(userId, termName);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                          content: Text('Semester archived!'),
+                          backgroundColor: AppColors.success),
+                    );
+                  }
+                },
+              ),
             ),
           ]),
           const SizedBox(height: 16),
-          // About
-          _buildSection(context, 'About', [
+          _buildSection(context, 'Legal & Support', [
+            _buildActionTile(
+              context,
+              Icons.privacy_tip_outlined,
+              'Privacy Policy',
+              'How we handle and protect your data',
+              AppColors.primary,
+              () => _launchUrl(ApiConfig.privacyPolicyUrl),
+            ),
+            _buildActionTile(
+              context,
+              Icons.description_outlined,
+              'Terms of Service',
+              'Usage terms and open-source notice',
+              AppColors.primary,
+              () => _launchUrl(ApiConfig.termsOfServiceUrl),
+            ),
+            _buildActionTile(
+              context,
+              Icons.support_agent_outlined,
+              'Contact Support',
+              ApiConfig.supportEmail,
+              AppColors.primary,
+              () async {
+                final uri = Uri(
+                  scheme: 'mailto',
+                  path: ApiConfig.supportEmail,
+                  queryParameters: {'subject': 'Studeaze Support Request'},
+                );
+                if (await canLaunchUrl(uri)) {
+                  await launchUrl(uri);
+                }
+              },
+            ),
             _buildActionTile(
               context,
               Icons.info_outline,
               'About Studeaze',
-              'By Leke Tech',
+              'By Leke Tech • Open Source (GPL-3.0)',
               AppColors.primary,
               () {
                 showDialog(
@@ -94,20 +155,23 @@ class SettingsScreen extends StatelessWidget {
                       children: [
                         const Icon(Icons.info_outline, color: AppColors.primary),
                         const SizedBox(width: 10),
-                        Text('About Studeaze', style: GoogleFonts.outfit(fontWeight: FontWeight.w700)),
+                        Text('About Studeaze',
+                            style: GoogleFonts.outfit(fontWeight: FontWeight.w700)),
                       ],
                     ),
                     content: Text(
-                      'Studeaze is an intelligent study planner designed to help you organize your exam preparation effectively.\n\n'
+                      'Studeaze is an AI-assisted study planner designed to help you organize exam preparation effectively.\n\n'
                       'How to use:\n'
                       '1. Add your subjects and break them into topics/subtopics.\n'
                       '2. Schedule study sessions in the Plan tab.\n'
                       '3. Use the Focus Timer to track study durations.\n'
-                      '4. Chat with the AI Tutor for quick help and explanations.',
+                      '4. Chat with the AI Tutor for explanations and quizzes.',
                       style: GoogleFonts.inter(),
                     ),
                     actions: [
-                      TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+                      TextButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: const Text('Close')),
                     ],
                   ),
                 );
@@ -115,18 +179,18 @@ class SettingsScreen extends StatelessWidget {
             ),
           ]),
           const SizedBox(height: 20),
-          // Logout
           SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(
-              icon: const Icon(Icons.logout, color: AppColors.error),
+              icon: const Icon(Icons.logout, color: AppColors.warning),
               label: const Text('Sign Out',
-                  style: TextStyle(color: AppColors.error)),
+                  style: TextStyle(color: AppColors.warning)),
               style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: AppColors.error),
+                side: const BorderSide(color: AppColors.warning),
                 padding: const EdgeInsets.symmetric(vertical: 14),
               ),
               onPressed: () async {
+                _clearAllProviders(context);
                 await appProv.logout();
                 if (!context.mounted) return;
                 Navigator.of(context).pushAndRemoveUntil(
@@ -136,10 +200,91 @@ class SettingsScreen extends StatelessWidget {
               },
             ),
           ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.delete_forever_outlined,
+                  color: AppColors.error),
+              label: const Text('Delete Account & Data',
+                  style: TextStyle(color: AppColors.error)),
+              style: OutlinedButton.styleFrom(
+                side: const BorderSide(color: AppColors.error),
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+              onPressed: () => _confirmDeleteAccount(context, appProv),
+            ),
+          ),
           const SizedBox(height: 24),
         ],
       ),
     );
+  }
+
+  Future<void> _confirmDeleteAccount(
+      BuildContext context, AppProvider appProv) async {
+    final passwordCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete Account?',
+            style: GoogleFonts.outfit(
+                fontWeight: FontWeight.w700, color: AppColors.error)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'This permanently deletes your account, subjects, study plans, chat history, flashcards, and indexed notes. This action cannot be undone.',
+              style: GoogleFonts.inter(fontSize: 13),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: passwordCtrl,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'Password (if signed in with email)',
+                hintText: 'Leave blank if using Google Sign-In',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete Permanently'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !context.mounted) {
+      passwordCtrl.dispose();
+      return;
+    }
+
+    final ok = await appProv.deleteAccount(password: passwordCtrl.text);
+    passwordCtrl.dispose();
+    if (!context.mounted) return;
+
+    if (ok) {
+      _clearAllProviders(context);
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const LoginScreen()),
+        (_) => false,
+      );
+    } else {
+      final msg = appProv.error == 'REAUTH_REQUIRED'
+          ? 'Please enter your password or sign out and sign back in before deleting your account.'
+          : (appProv.error ?? 'Failed to delete account.');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(msg), backgroundColor: AppColors.error),
+      );
+    }
   }
 
   Widget _buildProfileCard(
@@ -194,7 +339,8 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildSection(BuildContext context, String title, List<Widget> children) {
+  Widget _buildSection(
+      BuildContext context, String title, List<Widget> children) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -249,12 +395,14 @@ class SettingsScreen extends StatelessWidget {
       ),
       title: Text(title,
           style: GoogleFonts.outfit(
-              fontSize: 14, fontWeight: FontWeight.w600,
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
               color: AppColors.textPrimary)),
       subtitle: Text(subtitle,
-          style: GoogleFonts.inter(
-              fontSize: 12, color: AppColors.textSecondary)),
-      trailing: const Icon(Icons.chevron_right, color: AppColors.textSecondary),
+          style:
+              GoogleFonts.inter(fontSize: 12, color: AppColors.textSecondary)),
+      trailing:
+          const Icon(Icons.chevron_right, color: AppColors.textSecondary),
       onTap: onTap,
     );
   }
@@ -270,48 +418,5 @@ class SettingsScreen extends StatelessWidget {
       default:
         return level;
     }
-  }
-
-  void _showArchiveDialog(BuildContext context, AppProvider appProv) {
-    final TextEditingController nameCtrl = TextEditingController(
-      text: 'Semester ${DateFormat('MMM yyyy').format(DateTime.now())}',
-    );
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Archive Semester'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('This will archive all your current subjects and topics. You can start fresh for your next term.'),
-            const SizedBox(height: 16),
-            TextField(
-              controller: nameCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Semester Name',
-                hintText: 'e.g. Fall 2025',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(
-            onPressed: () async {
-              final userId = appProv.currentUser!.id;
-              await context.read<SubjectProvider>().archiveCurrentTerm(userId, nameCtrl.text);
-              if (ctx.mounted) {
-                Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Semester archived!'), backgroundColor: AppColors.success),
-                );
-              }
-            },
-            child: const Text('Archive Now'),
-          ),
-        ],
-      ),
-    );
   }
 }

@@ -16,6 +16,7 @@ class NotificationService {
   final FirebaseMessaging _fcm = FirebaseMessaging.instance;
 
   bool _isInitialized = false;
+  AndroidScheduleMode _androidScheduleMode = AndroidScheduleMode.inexactAllowWhileIdle;
 
   Future<void> init() async {
     if (_isInitialized) return;
@@ -50,6 +51,10 @@ class NotificationService {
           _notificationsPlugin.resolvePlatformSpecificImplementation<
               AndroidFlutterLocalNotificationsPlugin>();
       await androidImplementation?.requestNotificationsPermission();
+      final canExact = await androidImplementation?.canScheduleExactNotifications() ?? false;
+      _androidScheduleMode = canExact
+          ? AndroidScheduleMode.exactAllowWhileIdle
+          : AndroidScheduleMode.inexactAllowWhileIdle;
     }
 
     // Set up FCM
@@ -134,7 +139,7 @@ class NotificationService {
       body: body,
       scheduledDate: tzDate,
       notificationDetails: details,
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      androidScheduleMode: _androidScheduleMode,
     );
   }
 
@@ -166,7 +171,7 @@ class NotificationService {
       body: body,
       scheduledDate: tzDate,
       notificationDetails: details,
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      androidScheduleMode: _androidScheduleMode,
     );
   }
 

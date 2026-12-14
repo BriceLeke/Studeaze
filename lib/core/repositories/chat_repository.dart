@@ -102,10 +102,12 @@ class ChatRepository {
   }
 
   http.BaseRequest _buildGroqRequest(List<Map<String, dynamic>> messages, String modelId, {required bool stream}) {
-    const String groqUrl = 'https://api.groq.com/openai/v1/chat/completions';
-    final request = http.Request('POST', Uri.parse(groqUrl));
+    final String endpointUrl = ApiConfig.hasAiProxy
+        ? ApiConfig.aiProxyUrl
+        : 'https://api.groq.com/openai/v1/chat/completions';
+    final request = http.Request('POST', Uri.parse(endpointUrl));
     request.headers.addAll({
-      'Authorization': 'Bearer $_groqKey',
+      if (!ApiConfig.hasAiProxy) 'Authorization': 'Bearer $_groqKey',
       'Content-Type': 'application/json',
     });
     

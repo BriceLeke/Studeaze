@@ -93,7 +93,14 @@ class DocumentService {
 
   /// Chunks text into overlapping segments for better semantic retrieval.
   /// Uses a 100-char overlap between chunks to avoid cutting context at boundaries.
-  List<String> chunkText(String text, {int maxChars = 1000, int overlap = 100}) {
+  List<String> chunkText(String text, {int maxChars = 1000, int overlap = 100}) =>
+      splitTextIntoChunks(text, maxChars: maxChars, overlap: overlap);
+
+  static List<String> splitTextIntoChunks(
+    String text, {
+    int maxChars = 1000,
+    int overlap = 100,
+  }) {
     if (text.length <= maxChars) return [text];
 
     final List<String> chunks = [];

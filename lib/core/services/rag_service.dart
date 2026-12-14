@@ -99,7 +99,23 @@ class RagService {
     }
   }
 
+  /// Deletes all indexed document sections belonging to [userId].
+  Future<void> deleteUserDocuments(String userId) async {
+    if (!_connectivity.isConnected) return;
+    try {
+      await _supabase
+          .from('document_sections')
+          .delete()
+          .eq('metadata->>userId', userId);
+    } catch (_) {
+      // Best-effort cleanup; ignore if table/RLS doesn't allow direct delete
+    }
+  }
+
   Future<List<double>> _generateEmbedding(String text) async {
+    if (ApiConfig.googleAiKey.isEmpty) {
+      throw Exception('GOOGLE_AI_KEY is not configured for document embeddings.');
+    }
     Object? lastError;
 
     for (final modelName in _embeddingModels) {

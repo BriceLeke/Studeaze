@@ -142,10 +142,27 @@ class _TutorScreenState extends State<TutorScreen> with TickerProviderStateMixin
 
   Future<void> _toggleListening() async {
     if (!_isListening) {
-      bool available = await _speech.initialize(
-        onStatus: (status) => debugPrint('Speech Status: $status'),
-        onError: (error) => debugPrint('Speech Error: $error'),
-      );
+      bool available = false;
+      try {
+        available = await _speech.initialize(
+          onStatus: (status) {
+            if (status == 'done' || status == 'notListening') {
+              if (mounted && _isListening) setState(() => _isListening = false);
+            }
+          },
+          onError: (error) {
+            debugPrint('Speech Error: $error');
+            if (mounted) {
+              setState(() => _isListening = false);
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('Speech recognition error: ${error.errorMsg}')),
+              );
+            }
+          },
+        );
+      } catch (e) {
+        available = false;
+      }
       if (available) {
         setState(() => _isListening = true);
         _speech.listen(
@@ -162,7 +179,11 @@ class _TutorScreenState extends State<TutorScreen> with TickerProviderStateMixin
       } else {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Microphone not available or permission denied.')),
+            const SnackBar(
+              content: Text(
+                'Microphone permission is required for voice input. Please enable it in your device settings.',
+              ),
+            ),
           );
         }
       }

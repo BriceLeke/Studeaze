@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../core/config/api_config.dart';
 import '../../core/providers/app_provider.dart';
 import '../../core/providers/subject_provider.dart';
 import '../../core/providers/schedule_provider.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/google_logo_icon.dart';
 import '../onboarding/onboarding_screen.dart';
 import '../main_shell.dart';
 import 'register_screen.dart';
@@ -53,6 +56,68 @@ class _LoginScreenState extends State<LoginScreen> {
           MaterialPageRoute(builder: (_) => const OnboardingScreen()),
         );
       }
+    }
+  }
+
+  Future<void> _showForgotPasswordDialog() async {
+    final resetCtrl = TextEditingController(text: _emailCtrl.text.trim());
+    final provider = context.read<AppProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Reset Password',
+            style: GoogleFonts.outfit(fontWeight: FontWeight.w700)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Enter your registered email address and we will send you a password reset link.',
+              style: GoogleFonts.inter(fontSize: 13, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: resetCtrl,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(
+                hintText: 'you@example.com',
+                prefixIcon: Icon(Icons.email_outlined),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final ok = await provider.sendPasswordResetEmail(resetCtrl.text);
+              if (ctx.mounted) Navigator.pop(ctx);
+              if (ok) {
+                messenger.showSnackBar(
+                  const SnackBar(
+                    content: Text('Password reset link sent! Check your email.'),
+                    backgroundColor: AppColors.success,
+                  ),
+                );
+              }
+            },
+            child: const Text('Send Link'),
+          ),
+        ],
+      ),
+    );
+    resetCtrl.dispose();
+  }
+
+  Future<void> _launchExternalUrl(String url) async {
+    final uri = Uri.parse(url);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
     }
   }
 
@@ -136,7 +201,21 @@ class _LoginScreenState extends State<LoginScreen> {
                   validator: (v) =>
                       v == null || v.length < 6 ? 'Min 6 characters' : null,
                 ),
-                const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: provider.isLoading ? null : _showForgotPasswordDialog,
+                    child: Text(
+                      'Forgot password?',
+                      style: GoogleFonts.inter(
+                        fontSize: 13,
+                        color: AppColors.primaryLight,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
 
                 // Error
                 if (provider.error != null)
@@ -210,12 +289,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         }
                       }
                     },
-                    icon: Image.network(
-                      'https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_"G"_Logo.svg',
-                      height: 18,
-                      width: 18,
-                      errorBuilder: (ctx, e, s) => const Icon(Icons.g_mobiledata, color: Colors.white),
-                    ),
+                    icon: const GoogleLogoIcon(size: 18),
                     label: const Text('Sign in with Google'),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppColors.textPrimary,
@@ -240,6 +314,27 @@ class _LoginScreenState extends State<LoginScreen> {
                             style: GoogleFonts.inter(
                                 color: AppColors.primary,
                                 fontWeight: FontWeight.w600)),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Center(
+                  child: Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 12,
+                    children: [
+                      TextButton(
+                        onPressed: () => _launchExternalUrl(ApiConfig.privacyPolicyUrl),
+                        child: Text('Privacy Policy',
+                            style: GoogleFonts.inter(
+                                fontSize: 12, color: AppColors.textSecondary)),
+                      ),
+                      TextButton(
+                        onPressed: () => _launchExternalUrl(ApiConfig.termsOfServiceUrl),
+                        child: Text('Terms of Service',
+                            style: GoogleFonts.inter(
+                                fontSize: 12, color: AppColors.textSecondary)),
                       ),
                     ],
                   ),

@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../core/config/api_config.dart';
 import '../../core/providers/app_provider.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/google_logo_icon.dart';
 import '../onboarding/onboarding_screen.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -207,12 +210,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         );
                       }
                     },
-                    icon: Image.network(
-                      'https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_"G"_Logo.svg',
-                      height: 18,
-                      width: 18,
-                      errorBuilder: (ctx, e, s) => const Icon(Icons.g_mobiledata, color: Colors.white),
-                    ),
+                    icon: const GoogleLogoIcon(size: 18),
                     label: const Text('Sign in with Google'),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppColors.textPrimary,
@@ -235,6 +233,42 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             style: GoogleFonts.inter(
                                 color: AppColors.primary,
                                 fontWeight: FontWeight.w600)),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Center(
+                  child: Text(
+                    'By creating an account, you agree to our Terms & Privacy Policy.',
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.inter(fontSize: 11, color: AppColors.textSecondary),
+                  ),
+                ),
+                Center(
+                  child: Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 12,
+                    children: [
+                      TextButton(
+                        onPressed: () async {
+                          final uri = Uri.parse(ApiConfig.privacyPolicyUrl);
+                          if (await canLaunchUrl(uri)) {
+                            await launchUrl(uri, mode: LaunchMode.externalApplication);
+                          }
+                        },
+                        child: Text('Privacy Policy',
+                            style: GoogleFonts.inter(fontSize: 12, color: AppColors.primaryLight)),
+                      ),
+                      TextButton(
+                        onPressed: () async {
+                          final uri = Uri.parse(ApiConfig.termsOfServiceUrl);
+                          if (await canLaunchUrl(uri)) {
+                            await launchUrl(uri, mode: LaunchMode.externalApplication);
+                          }
+                        },
+                        child: Text('Terms of Service',
+                            style: GoogleFonts.inter(fontSize: 12, color: AppColors.primaryLight)),
                       ),
                     ],
                   ),

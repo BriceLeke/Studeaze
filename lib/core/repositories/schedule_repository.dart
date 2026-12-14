@@ -57,11 +57,14 @@ class ScheduleRepository {
       _studyTasks(task.userId).doc(task.id).set(task.toMap());
 
   Future<void> addTasks(List<StudyTask> tasks) async {
-    final batch = _db.batch();
-    for (final task in tasks) {
-      batch.set(_studyTasks(task.userId).doc(task.id), task.toMap());
+    const batchSize = 400;
+    for (int i = 0; i < tasks.length; i += batchSize) {
+      final batch = _db.batch();
+      for (final task in tasks.skip(i).take(batchSize)) {
+        batch.set(_studyTasks(task.userId).doc(task.id), task.toMap());
+      }
+      await batch.commit();
     }
-    await batch.commit();
   }
 
   Future<void> updateTask(StudyTask task) =>
@@ -72,11 +75,14 @@ class ScheduleRepository {
 
   Future<void> deleteAllTasksForUser(String userId) async {
     final snapshot = await _studyTasks(userId).get();
-    final batch = _db.batch();
-    for (final doc in snapshot.docs) {
-      batch.delete(doc.reference);
+    const batchSize = 400;
+    for (int i = 0; i < snapshot.docs.length; i += batchSize) {
+      final batch = _db.batch();
+      for (final doc in snapshot.docs.skip(i).take(batchSize)) {
+        batch.delete(doc.reference);
+      }
+      await batch.commit();
     }
-    await batch.commit();
   }
 
   // ─── Revision Tasks ───────────────────────────────────────────────────────
@@ -139,33 +145,37 @@ class ScheduleRepository {
     final rescheduled = <StudyTask>[];
     final now = DateTime.now();
 
-    final batch = _db.batch();
+    const tasksPerBatch = 200; // 2 writes per task = 400 ops (< 500 Firestore limit)
+    for (int offset = 0; offset < overdueTasks.length; offset += tasksPerBatch) {
+      final batch = _db.batch();
+      final end = (offset + tasksPerBatch).clamp(0, overdueTasks.length);
 
-    for (int i = 0; i < overdueTasks.length; i++) {
-      final original = overdueTasks[i];
-      final targetDay = i % spreadDays + 1;
-      final newDate = DateTime(now.year, now.month, now.day + targetDay,
-          original.scheduledDate.hour, original.scheduledDate.minute);
+      for (int i = offset; i < end; i++) {
+        final original = overdueTasks[i];
+        final targetDay = i % spreadDays + 1;
+        final newDate = DateTime(now.year, now.month, now.day + targetDay,
+            original.scheduledDate.hour, original.scheduledDate.minute);
 
-      final newTask = StudyTask(
-        id: _uuid.v4(),
-        userId: userId,
-        topicId: original.topicId,
-        scheduledDate: newDate,
-        durationMinutes: original.durationMinutes,
-        isRevision: original.isRevision,
-      );
+        final newTask = StudyTask(
+          id: _uuid.v4(),
+          userId: userId,
+          topicId: original.topicId,
+          scheduledDate: newDate,
+          durationMinutes: original.durationMinutes,
+          isRevision: original.isRevision,
+        );
 
-      // Mark the original as "dismissed"
-      batch.update(_studyTasks(userId).doc(original.id), 
-        original.copyWith(isCompleted: true, completedAt: now).toMap());
-      
-      // Add the new task
-      batch.set(_studyTasks(userId).doc(newTask.id), newTask.toMap());
-      rescheduled.add(newTask);
+        // Mark the original as "dismissed"
+        batch.update(_studyTasks(userId).doc(original.id),
+            original.copyWith(isCompleted: true, completedAt: now).toMap());
+
+        // Add the new task
+        batch.set(_studyTasks(userId).doc(newTask.id), newTask.toMap());
+        rescheduled.add(newTask);
+      }
+
+      await batch.commit();
     }
-
-    await batch.commit();
     return rescheduled;
   }
 

@@ -38,7 +38,12 @@ class ServiceLocator {
     getIt.registerLazySingleton<SessionRepository>(() => SessionRepository());
     getIt.registerLazySingleton<FlashcardRepository>(() => FlashcardRepository());
 
-    // ─── Configure observability ────────────────────────────────────────────
+    // ─── Configure observability & offline replay ──────────────────────────
     await getIt<AnalyticsService>().configure();
+    try {
+      await getIt<OfflineQueueService>().init();
+    } catch (_) {
+      // Non-fatal in unit-test environments without sqflite platform channels
+    }
   }
 }

@@ -30,28 +30,38 @@ class AnalyticsProvider extends ChangeNotifier {
   // ─── Lazy Loading ──────────────────────────────────────────────────────────
 
   /// Called when the analytics/dashboard screen is opened, not at startup.
-  Future<void> loadStats(String userId, List<Subject> subjects) async {
+  Future<void> loadStats(
+    String userId,
+    List<Subject> subjects, {
+    Map<String, List<Topic>>? topicsBySubject,
+  }) async {
     try {
       _totalStudyMinutes = await _repo.getTotalMinutes(userId);
       _todayStudyMinutes = await _repo.getTodayMinutes(userId);
-      
+
       // Load sessions for weak-point and mastery analysis
       final allSessions = await _repo.getSessions(userId);
       _recentSessions = allSessions.take(20).toList();
       _calculateWeakPoints(allSessions);
-      calculateSubjectMastery(subjects, allSessions);
+      calculateSubjectMastery(
+        subjects,
+        allSessions,
+        topicsBySubject: topicsBySubject,
+      );
     } catch (e) {
       debugPrint('AnalyticsProvider error: $e');
       _recentSessions = [];
     }
-    
+
     _statsLoaded = true;
     notifyListeners();
   }
 
   void _calculateWeakPoints(List<StudySession> sessions) {
+    _weakTopicIds.clear();
+    _topicSuccessRates.clear();
     if (sessions.isEmpty) return;
-    
+
     final Map<String, List<int>> topicRatings = {};
     for (var s in sessions) {
       if (s.confidenceRating != null) {
@@ -59,43 +69,77 @@ class AnalyticsProvider extends ChangeNotifier {
       }
     }
 
-    _topicSuccessRates.clear();
     topicRatings.forEach((topicId, ratings) {
       final avg = ratings.reduce((a, b) => a + b) / ratings.length;
       _topicSuccessRates[topicId] = avg;
     });
 
-    // Pick top 3 weakest (lowest rating)
-    final sorted = _topicSuccessRates.entries.toList()
-      ..sort((a, b) => a.value.compareTo(b.value));
-    
-    _weakTopicIds.clear();
-    _weakTopicIds.addAll(sorted.take(3).map((e) => e.key));
+    _weakTopicIds.addAll(computeWeakTopicIds(sessions));
   }
 
-  void calculateSubjectMastery(List<Subject> subjects, List<StudySession> sessions) {
-    if (subjects.isEmpty) return;
+  /// Computes up to 3 weakest topic IDs ordered by lowest average confidence rating.
+  static List<String> computeWeakTopicIds(List<StudySession> sessions) {
+    if (sessions.isEmpty) return [];
+    final Map<String, List<int>> topicRatings = {};
+    for (final s in sessions) {
+      if (s.confidenceRating != null) {
+        topicRatings.putIfAbsent(s.topicId, () => []).add(s.confidenceRating!);
+      }
+    }
+    final Map<String, double> rates = {};
+    topicRatings.forEach((topicId, ratings) {
+      rates[topicId] = ratings.reduce((a, b) => a + b) / ratings.length;
+    });
+    final sorted = rates.entries.toList()
+      ..sort((a, b) => a.value.compareTo(b.value));
+    return sorted.take(3).map((e) => e.key).toList();
+  }
+
+  void calculateSubjectMastery(
+    List<Subject> subjects,
+    List<StudySession> sessions, {
+    Map<String, List<Topic>>? topicsBySubject,
+  }) {
     _subjectMastery.clear();
-    
-    for (var sub in subjects) {
-      // Find all topic IDs belonging to this subject
-      // In a real app, we'd query this. Here we'll assume we filter sessions
-      // that match the subject's topics.
+    _subjectMastery.addAll(
+      computeSubjectMastery(
+        subjects,
+        sessions,
+        topicsBySubject: topicsBySubject,
+      ),
+    );
+  }
+
+  static Map<String, double> computeSubjectMastery(
+    List<Subject> subjects,
+    List<StudySession> sessions, {
+    Map<String, List<Topic>>? topicsBySubject,
+  }) {
+    final result = <String, double>{};
+    if (subjects.isEmpty) return result;
+
+    for (final sub in subjects) {
+      final subjectTopicIds =
+          (topicsBySubject?[sub.id] ?? []).map((t) => t.id).toSet();
+
       final subSessions = sessions.where((s) {
-        // This is a naive check; ideally sessions store subjectId too.
-        // For now, we assume confidence ratings are the driver.
-        return s.confidenceRating != null; 
+        if (s.confidenceRating == null) return false;
+        if (topicsBySubject == null) return true;
+        return subjectTopicIds.contains(s.topicId);
       }).toList();
 
       if (subSessions.isEmpty) {
-        _subjectMastery[sub.id] = 0.0;
+        result[sub.id] = 0.0;
         continue;
       }
 
-      final avg = subSessions.map((s) => s.confidenceRating!).reduce((a, b) => a + b) / subSessions.length;
-      // Map 1-5 scale to 0.0-1.0
-      _subjectMastery[sub.id] = (avg - 1) / 4.0;
+      final avg = subSessions
+              .map((s) => s.confidenceRating!)
+              .reduce((a, b) => a + b) /
+          subSessions.length;
+      result[sub.id] = ((avg - 1) / 4.0).clamp(0.0, 1.0);
     }
+    return result;
   }
 
   // ─── Session Management ───────────────────────────────────────────────────
@@ -132,5 +176,16 @@ class AnalyticsProvider extends ChangeNotifier {
     _recentSessions.insert(0, updated);
     notifyListeners();
     return updated;
+  }
+
+  void clear() {
+    _totalStudyMinutes = 0;
+    _todayStudyMinutes = 0;
+    _recentSessions = [];
+    _statsLoaded = false;
+    _weakTopicIds.clear();
+    _topicSuccessRates.clear();
+    _subjectMastery.clear();
+    notifyListeners();
   }
 }

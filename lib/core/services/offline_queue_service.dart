@@ -4,7 +4,8 @@ import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 import 'connectivity_service.dart';
 import '../di/service_locator.dart';
-import '../providers/schedule_provider.dart';
+import '../models/app_models.dart';
+import '../repositories/schedule_repository.dart';
 
 enum QueueActionType {
   completeTask,

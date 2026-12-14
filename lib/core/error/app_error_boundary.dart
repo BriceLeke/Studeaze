@@ -1,5 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../config/api_config.dart';
 import '../theme/app_theme.dart';
 
 /// Production-grade error boundary that catches widget-build errors.
@@ -87,7 +90,18 @@ class _ErrorScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
                 TextButton(
-                  onPressed: () {},
+                  onPressed: () async {
+                    final uri = Uri(
+                      scheme: 'mailto',
+                      path: ApiConfig.supportEmail,
+                      queryParameters: {
+                        'subject': 'Studeaze App Error Report',
+                      },
+                    );
+                    if (await canLaunchUrl(uri)) {
+                      await launchUrl(uri);
+                    }
+                  },
                   child: Text(
                     'Contact Support',
                     style: GoogleFonts.inter(
@@ -97,24 +111,26 @@ class _ErrorScreen extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(height: 40),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppColors.error.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: AppColors.error.withValues(alpha: 0.2)),
-                  ),
-                  child: Text(
-                    '${error.exception}',
-                    style: GoogleFonts.sourceCodePro(
-                      fontSize: 11,
-                      color: AppColors.error,
+                if (kDebugMode) ...[
+                  const SizedBox(height: 40),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.error.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppColors.error.withValues(alpha: 0.2)),
                     ),
-                    maxLines: 4,
-                    overflow: TextOverflow.ellipsis,
+                    child: Text(
+                      '${error.exception}',
+                      style: GoogleFonts.sourceCodePro(
+                        fontSize: 11,
+                        color: AppColors.error,
+                      ),
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),

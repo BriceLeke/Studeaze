@@ -49,3 +49,9 @@ app.*.map.json
 **/GoogleService-Info.plist
 *.env
 
+# Android release signing
+android/key.properties
+*.jks
+*.keystore
+
+

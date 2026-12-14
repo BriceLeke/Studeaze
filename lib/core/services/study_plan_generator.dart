@@ -29,20 +29,22 @@ class StudyPlanGenerator {
     final totalDays = examDate.difference(today).inDays;
     if (totalDays <= 0) return;
 
-    // 1. Clear old study tasks using batch
+    // 1. Clear old study tasks in Firestore-safe batches (max 500 ops/batch)
     final existingTasks = await _studyTasks(user.id).get();
-    WriteBatch deleteBatch = _db.batch();
-    for (final doc in existingTasks.docs) {
-      deleteBatch.delete(doc.reference);
+    const batchSize = 400;
+    for (int i = 0; i < existingTasks.docs.length; i += batchSize) {
+      final deleteBatch = _db.batch();
+      for (final doc in existingTasks.docs.skip(i).take(batchSize)) {
+        deleteBatch.delete(doc.reference);
+      }
+      await deleteBatch.commit();
     }
-    await deleteBatch.commit();
 
-    // 2. Load all incompleted topics for this user from the flat topics collection
+    // 2. Load all incomplete topics for this user from the flat topics collection
     final topicSnap = await _topics(user.id)
         .where('status', isNotEqualTo: TopicStatus.completed.name)
         .get();
 
-    // Group topics by subjectId for round-robin interleaving
     final Map<String, List<Topic>> subjectTopics = {};
     for (final doc in topicSnap.docs) {
       final topic = Topic.fromMap(doc.data() as Map<String, dynamic>);
@@ -51,54 +53,86 @@ class StudyPlanGenerator {
 
     if (subjectTopics.isEmpty) return;
 
-    // 3. Calculate daily capacity in minutes
-    final dailyMinutes = (user.dailyStudyHours * 60).toInt();
+    // 3. Calculate daily capacity and build study tasks
+    final dailyMinutes = (user.dailyStudyHours * 60).toInt().clamp(15, 720);
+    final queue = interleaveTopics(subjectTopics);
+    final tasks = buildPlanTasks(
+      userId: user.id,
+      queue: queue,
+      startDate: today,
+      totalDays: totalDays,
+      dailyMinutes: dailyMinutes,
+      generateId: _uuid.v4,
+    );
 
-    // 4. Flatten topics into an ordered queue (interleave subjects)
-    final List<Topic> queue = _interleaveTopics(subjectTopics);
-
-    // 5. Distribute across days
-    final List<StudyTask> tasks = [];
-    int dayOffset = 0;
-    int queueIdx = 0;
-    int minutesUsedToday = 0;
-
-    while (queueIdx < queue.length && dayOffset < totalDays) {
-      final topic = queue[queueIdx];
-      final remaining = topic.estimatedMinutes;
-      final dayDate = today.add(Duration(days: dayOffset));
-
-      if (minutesUsedToday + remaining <= dailyMinutes) {
-        tasks.add(StudyTask(
-          id: _uuid.v4(),
-          userId: user.id,
-          topicId: topic.id,
-          scheduledDate: dayDate,
-          durationMinutes: remaining,
-          isRevision: false,
-        ));
-        minutesUsedToday += remaining;
-        queueIdx++;
-      } else {
-        dayOffset++;
-        minutesUsedToday = 0;
-      }
-    }
-
-    // 6. Write all tasks to Firestore in batches (max 500 per batch)
-    const batchSize = 400;
+    // 4. Write all tasks to Firestore in batches (max 500 per batch)
     for (int i = 0; i < tasks.length; i += batchSize) {
       final batch = _db.batch();
-      final chunk = tasks.skip(i).take(batchSize);
-      for (final task in chunk) {
+      for (final task in tasks.skip(i).take(batchSize)) {
         batch.set(_studyTasks(user.id).doc(task.id), task.toMap());
       }
       await batch.commit();
     }
   }
 
-  /// Interleaves topics across subjects (round-robin) for variety
-  List<Topic> _interleaveTopics(Map<String, List<Topic>> subjectTopics) {
+  /// Distributes [queue] across up to [totalDays] days without skipping or
+  /// stalling on topics whose duration exceeds [dailyMinutes].
+  static List<StudyTask> buildPlanTasks({
+    required String userId,
+    required List<Topic> queue,
+    required DateTime startDate,
+    required int totalDays,
+    required int dailyMinutes,
+    required String Function() generateId,
+  }) {
+    if (queue.isEmpty || totalDays <= 0 || dailyMinutes <= 0) return [];
+
+    final List<StudyTask> tasks = [];
+    int dayOffset = 0;
+    int minutesUsedToday = 0;
+
+    for (final topic in queue) {
+      int remaining = topic.estimatedMinutes > 0 ? topic.estimatedMinutes : 30;
+
+      while (remaining > 0 && dayOffset < totalDays) {
+        final availableToday = dailyMinutes - minutesUsedToday;
+        if (availableToday <= 0) {
+          dayOffset++;
+          minutesUsedToday = 0;
+          continue;
+        }
+
+        // If the topic fits today OR the topic is bigger than an entire day,
+        // allocate as much as fits today (splitting across days if needed).
+        if (remaining <= availableToday || remaining > dailyMinutes) {
+          final alloc = remaining <= availableToday ? remaining : availableToday;
+          tasks.add(StudyTask(
+            id: generateId(),
+            userId: userId,
+            topicId: topic.id,
+            scheduledDate: startDate.add(Duration(days: dayOffset)),
+            durationMinutes: alloc,
+            isRevision: false,
+          ));
+          remaining -= alloc;
+          minutesUsedToday += alloc;
+          if (minutesUsedToday >= dailyMinutes) {
+            dayOffset++;
+            minutesUsedToday = 0;
+          }
+        } else {
+          // Topic fits in a single full day, so defer to tomorrow cleanly.
+          dayOffset++;
+          minutesUsedToday = 0;
+        }
+      }
+    }
+
+    return tasks;
+  }
+
+  /// Interleaves topics across subjects (round-robin) for variety.
+  static List<Topic> interleaveTopics(Map<String, List<Topic>> subjectTopics) {
     final result = <Topic>[];
     final lists = subjectTopics.values.where((l) => l.isNotEmpty).toList();
     final maxLen = lists.fold(0, (m, l) => l.length > m ? l.length : m);
@@ -110,7 +144,7 @@ class StudyPlanGenerator {
     return result;
   }
 
-  /// Schedules SM-2 spaced revision tasks for a completed topic via Firestore
+  /// Schedules SM-2 spaced revision tasks for a completed topic via Firestore.
   Future<void> scheduleRevisions(Topic topic, String userId) async {
     final now = DateTime.now();
     final batch = _db.batch();
@@ -122,8 +156,7 @@ class StudyPlanGenerator {
         scheduledDate: now.add(Duration(days: sm2Intervals[i])),
         revisionRound: i + 1,
       );
-      batch.set(
-          _revisionTasks(userId).doc(revTask.id), revTask.toMap());
+      batch.set(_revisionTasks(userId).doc(revTask.id), revTask.toMap());
     }
     await batch.commit();
   }

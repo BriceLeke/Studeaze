@@ -29,14 +29,19 @@ class HomeScreen extends StatelessWidget {
     if (user == null) return const SizedBox();
 
     if (!analyticsProv.statsLoaded) {
-      analyticsProv.loadStats(user.id, subjectProv.subjects);
+      analyticsProv.loadStats(
+        user.id,
+        subjectProv.subjects,
+        topicsBySubject: subjectProv.topicsBySubject,
+      );
     }
 
     final daysLeft = user.examDate?.difference(DateTime.now()).inDays;
 
-    // Show rebalancer dialog once if there are overdue tasks
+    // Show rebalancer dialog at most once per session if there are overdue tasks
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (scheduleProv.hasOverdueTasks) {
+      if (context.mounted && scheduleProv.hasOverdueTasks) {
+        scheduleProv.markRebalancerPrompted();
         showRebalancerDialog(
           context,
           overdueCount: scheduleProv.overdueTasks.length,
@@ -67,7 +72,7 @@ class HomeScreen extends StatelessWidget {
                     "${scheduleProv.todayTasks.length} tasks"),
                 const SizedBox(height: 12),
                 if (scheduleProv.todayTasks.isEmpty)
-                  _buildEmptyTasks(context)
+                  _buildEmptyTasks(context, subjectProv.totalTopicsCount == 0 && subjectProv.subjects.isNotEmpty)
                 else
                   ...scheduleProv.todayTasks.map((task) =>
                       _buildTaskCard(context, task, subjectProv, scheduleProv)),
@@ -423,7 +428,7 @@ class HomeScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildEmptyTasks(BuildContext context) {
+  Widget _buildEmptyTasks(BuildContext context, bool needsTopics) {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.all(28),
@@ -434,18 +439,28 @@ class HomeScreen extends StatelessWidget {
       ),
       child: Column(
         children: [
-          const Text('🎉', style: TextStyle(fontSize: 40)),
+          Text(needsTopics ? '📚' : '🎉', style: const TextStyle(fontSize: 40)),
           const SizedBox(height: 10),
-          Text('No tasks today!',
-              style: GoogleFonts.outfit(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.success)),
+          Text(
+            needsTopics ? 'Add topics to generate your plan' : 'No tasks today!',
+            style: GoogleFonts.outfit(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: needsTopics ? AppColors.primaryLight : AppColors.success,
+            ),
+            textAlign: TextAlign.center,
+          ),
           const SizedBox(height: 4),
-          Text('Either your plan is complete or no tasks are scheduled.',
-              style: GoogleFonts.inter(
-                  fontSize: 13, color: AppColors.textSecondary),
-              textAlign: TextAlign.center),
+          Text(
+            needsTopics
+                ? 'Open the Subjects tab to add syllabus topics, then tap Regenerate Plan in Study Plan or Settings.'
+                : 'Either your plan is complete or no tasks are scheduled.',
+            style: GoogleFonts.inter(
+              fontSize: 13,
+              color: AppColors.textSecondary,
+            ),
+            textAlign: TextAlign.center,
+          ),
         ],
       ),
     );

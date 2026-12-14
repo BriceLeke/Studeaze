@@ -447,7 +447,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   // Step 5 – Daily Hours
   Widget _buildDailyHoursPage() {
-    return Padding(
+    return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Column(
         children: [

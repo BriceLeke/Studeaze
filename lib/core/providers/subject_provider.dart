@@ -24,16 +24,35 @@ class SubjectProvider extends ChangeNotifier {
 
   // ─── Lazy Loading ──────────────────────────────────────────────────────────
 
-  /// Loads only active subjects for the user (not archived ones).
+  /// Loads only active subjects for the user (not archived ones), and loads their topics.
   Future<void> loadSubjects(String userId) async {
     try {
       final all = await _repo.getSubjects(userId);
       _subjects = all.where((s) => s.termId == null).toList();
+      await loadAllTopics(userId);
     } catch (e) {
       debugPrint('SubjectProvider error: $e');
       _subjects = [];
     }
     notifyListeners();
+  }
+
+  /// Loads all topics for the user in one query and indexes them by subjectId.
+  Future<void> loadAllTopics(String userId) async {
+    try {
+      final allTopics = await _repo.getAllTopicsForUser(userId);
+      _topicsBySubject.clear();
+      _loadedTopicSubjectIds.clear();
+      for (final topic in allTopics) {
+        _topicsBySubject.putIfAbsent(topic.subjectId, () => []).add(topic);
+        _loadedTopicSubjectIds.add(topic.subjectId);
+      }
+      for (final list in _topicsBySubject.values) {
+        list.sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
+      }
+    } catch (e) {
+      debugPrint('SubjectProvider error (loadAllTopics): $e');
+    }
   }
 
   /// Loads topics for a specific subject on demand (when opening that subject).
@@ -203,6 +222,13 @@ class SubjectProvider extends ChangeNotifier {
       termName: termName,
       activeSubjects: _subjects,
     );
+    _subjects.clear();
+    _topicsBySubject.clear();
+    _loadedTopicSubjectIds.clear();
+    notifyListeners();
+  }
+
+  void clear() {
     _subjects.clear();
     _topicsBySubject.clear();
     _loadedTopicSubjectIds.clear();

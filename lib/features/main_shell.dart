@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../core/providers/app_provider.dart';
 import '../../core/providers/subject_provider.dart';
 import '../../core/providers/schedule_provider.dart';
+import '../../core/providers/flashcard_provider.dart';
 import '../../core/services/connectivity_service.dart';
 import '../../core/di/service_locator.dart';
 import '../../core/theme/app_theme.dart';
@@ -14,7 +15,6 @@ import 'home/home_screen.dart';
 import 'study_plan/study_plan_screen.dart';
 import 'subjects/subjects_screen.dart';
 import 'dashboard/progress_dashboard.dart';
-import 'resources/resources_screen.dart';
 import 'tutor/tutor_screen.dart';
 
 class MainShell extends StatefulWidget {
@@ -35,7 +35,6 @@ class _MainShellState extends State<MainShell> {
     SubjectsScreen(),
     ProgressDashboard(),
     TutorScreen(),
-    ResourcesScreen(),
   ];
 
   @override
@@ -46,6 +45,8 @@ class _MainShellState extends State<MainShell> {
       if (userId != null) {
         context.read<SubjectProvider>().loadSubjects(userId);
         context.read<ScheduleProvider>().loadForToday(userId);
+        context.read<ScheduleProvider>().loadAllTasks(userId);
+        context.read<FlashcardProvider>().loadDueCards(userId);
       }
     });
 

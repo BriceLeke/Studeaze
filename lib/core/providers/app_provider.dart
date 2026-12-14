@@ -8,6 +8,7 @@ import '../services/study_plan_generator.dart';
 import '../services/notification_service.dart';
 import '../services/nudge_engine.dart';
 import '../services/analytics_service.dart';
+import '../services/rag_service.dart';
 import '../theme/app_theme.dart';
 import '../config/api_config.dart';
 import '../di/service_locator.dart';
@@ -92,19 +93,26 @@ class AppProvider extends ChangeNotifier {
 
   // ─── Auth ─────────────────────────────────────────────────────────────────
 
+  /// Converts a phone number input into a proxy email identifier while passing
+  /// standard email addresses through unchanged.
+  static String normalizeAuthIdentifier(String input) {
+    String authEmail = input.trim();
+    if (!authEmail.contains('@')) {
+      final digits = authEmail.replaceAll(RegExp(r'\D'), '');
+      if (digits.isNotEmpty) {
+        authEmail = '$digits@studeaze.phone.com';
+      }
+    }
+    return authEmail;
+  }
+
   Future<bool> register({
     required String name,
     required String email,
     required String password,
   }) async {
     _setLoading(true);
-    String authEmail = email.trim();
-    if (!authEmail.contains('@')) {
-      final digits = authEmail.replaceAll(RegExp(r'\\D'), '');
-      if (digits.isNotEmpty) {
-        authEmail = '$digits@studeaze.phone.com';
-      }
-    }
+    final authEmail = normalizeAuthIdentifier(email);
     try {
       final credential = await _auth.createUserWithEmailAndPassword(
         email: authEmail,
@@ -143,13 +151,7 @@ class AppProvider extends ChangeNotifier {
 
   Future<bool> login({required String email, required String password}) async {
     _setLoading(true);
-    String authEmail = email.trim();
-    if (!authEmail.contains('@')) {
-      final digits = authEmail.replaceAll(RegExp(r'\\D'), '');
-      if (digits.isNotEmpty) {
-        authEmail = '$digits@studeaze.phone.com';
-      }
-    }
+    final authEmail = normalizeAuthIdentifier(email);
     try {
       final credential = await _auth.signInWithEmailAndPassword(
         email: authEmail,
@@ -202,12 +204,113 @@ class AppProvider extends ChangeNotifier {
     }
   }
 
+  Future<bool> sendPasswordResetEmail(String email) async {
+    final trimmed = email.trim();
+    if (trimmed.isEmpty || !trimmed.contains('@')) {
+      _setError('Please enter a valid email address to reset your password.');
+      return false;
+    }
+    _setLoading(true);
+    try {
+      await _auth.sendPasswordResetEmail(email: trimmed);
+      _setLoading(false);
+      return true;
+    } on FirebaseAuthException catch (e) {
+      _setError(e.message ?? 'Could not send password reset email.');
+      return false;
+    } catch (_) {
+      _setError('Could not send password reset email. Please try again.');
+      return false;
+    }
+  }
+
   Future<void> logout() async {
     await _auth.signOut();
     await _googleSignIn.signOut();
     _currentUser = null;
     _onboardingComplete = false;
     notifyListeners();
+  }
+
+  /// Permanently deletes the current user's data across Firestore, Supabase RAG,
+  /// and Firebase Auth (required by Google Play User Data policy).
+  Future<bool> deleteAccount({String? password}) async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      _setError('No signed-in user found.');
+      return false;
+    }
+    _setLoading(true);
+    try {
+      // Re-authenticate if password was supplied or if signed in with Google
+      final providerIds = user.providerData.map((p) => p.providerId).toList();
+      if (password != null && password.isNotEmpty && user.email != null) {
+        final cred = EmailAuthProvider.credential(
+          email: user.email!,
+          password: password,
+        );
+        await user.reauthenticateWithCredential(cred);
+      } else if (providerIds.contains('google.com')) {
+        final googleUser = await _googleSignIn.signIn();
+        if (googleUser != null) {
+          final googleAuth = await googleUser.authentication;
+          final cred = GoogleAuthProvider.credential(
+            accessToken: googleAuth.accessToken,
+            idToken: googleAuth.idToken,
+          );
+          await user.reauthenticateWithCredential(cred);
+        }
+      }
+
+      // Delete all Firestore user subcollections in batches
+      final uid = user.uid;
+      const subcollections = [
+        'subjects',
+        'topics',
+        'study_tasks',
+        'revision_tasks',
+        'sessions',
+        'flashcards',
+        'chats',
+        'terms',
+      ];
+      final userDocRef = _firestore.collection('users').doc(uid);
+      for (final col in subcollections) {
+        final snap = await userDocRef.collection(col).get();
+        const batchSize = 400;
+        for (int i = 0; i < snap.docs.length; i += batchSize) {
+          final batch = _firestore.batch();
+          for (final doc in snap.docs.skip(i).take(batchSize)) {
+            batch.delete(doc.reference);
+          }
+          await batch.commit();
+        }
+      }
+      await userDocRef.delete();
+
+      // Best-effort cleanup of user's indexed RAG chunks in Supabase
+      try {
+        await getIt<RagService>().deleteUserDocuments(uid);
+      } catch (_) {}
+
+      await user.delete();
+      await _googleSignIn.signOut();
+      _currentUser = null;
+      _onboardingComplete = false;
+      _setLoading(false);
+      return true;
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'requires-recent-login') {
+        _setError('REAUTH_REQUIRED');
+      } else {
+        _setError(e.message ?? 'Could not delete account.');
+      }
+      return false;
+    } catch (e, s) {
+      _analytics.recordError(e, s, reason: 'delete_account_failed');
+      _setError('Failed to delete account. Please try again.');
+      return false;
+    }
   }
 
   Future<bool> tryAutoLogin() async {

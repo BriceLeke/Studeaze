@@ -77,6 +77,14 @@ class _PomodoroScreenState extends State<PomodoroScreen>
         await _audioPlayer.play();
       } catch (e) {
         debugPrint('Error playing sound: $e');
+        if (mounted) {
+          setState(() => _currentSound = null);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Could not play ambient sound. Check your connection.'),
+            ),
+          );
+        }
       }
     }
   }
@@ -146,11 +154,14 @@ class _PomodoroScreenState extends State<PomodoroScreen>
       );
     }
 
-    if (_session != null && _totalMinutesStudied > 0) {
-      await analytics.endSession(
-        _session!,
-        confidenceRating: confidence > 0 ? confidence : null,
-      );
+    if (_session != null) {
+      final elapsedMinutes = DateTime.now().difference(_session!.startedAt).inMinutes;
+      if (_totalMinutesStudied > 0 || elapsedMinutes > 0) {
+        await analytics.endSession(
+          _session!,
+          confidenceRating: confidence > 0 ? confidence : null,
+        );
+      }
     }
 
     final updatedTopic = widget.topic.copyWith(status: TopicStatus.completed, completedAt: DateTime.now());

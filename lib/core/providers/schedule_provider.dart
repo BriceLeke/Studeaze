@@ -20,6 +20,7 @@ class ScheduleProvider extends ChangeNotifier {
   int _studyStreak = 0;
 
   String? _currentUserId;
+  bool _rebalancerPrompted = false;
 
   List<StudyTask> get todayTasks => _todayTasks;
   List<StudyTask> get allTasks => _allTasks;
@@ -62,8 +63,12 @@ class ScheduleProvider extends ChangeNotifier {
 
   // ─── Auto-Rebalancer ──────────────────────────────────────────────────────
 
-  /// Returns true if there are missed tasks from past days.
-  bool get hasOverdueTasks => _overdueTasks.isNotEmpty;
+  /// Returns true if there are missed tasks from past days and user hasn't been prompted this session.
+  bool get hasOverdueTasks => _overdueTasks.isNotEmpty && !_rebalancerPrompted;
+
+  void markRebalancerPrompted() {
+    _rebalancerPrompted = true;
+  }
 
   Future<void> rebalance({int spreadDays = 2}) async {
     if (_currentUserId == null || _overdueTasks.isEmpty) return;
@@ -163,4 +168,15 @@ class ScheduleProvider extends ChangeNotifier {
   }
 
   DateTime _dateOnly(DateTime dt) => DateTime(dt.year, dt.month, dt.day);
+
+  void clear() {
+    _todayTasks = [];
+    _allTasks = [];
+    _revisionTasks = [];
+    _overdueTasks = [];
+    _studyStreak = 0;
+    _currentUserId = null;
+    _rebalancerPrompted = false;
+    notifyListeners();
+  }
 }

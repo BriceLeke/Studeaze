@@ -1,28 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:studeaze/core/models/app_models.dart';
-
-/// Unit tests for AnalyticsProvider._calculateWeakPoints and mastery calculation.
-/// We test the business logic in isolation.
-
-/// Mirrors the weak-point calculation from AnalyticsProvider.
-List<String> calculateWeakPoints(List<StudySession> sessions) {
-  final Map<String, List<int>> topicRatings = {};
-  for (var s in sessions) {
-    if (s.confidenceRating != null) {
-      topicRatings.putIfAbsent(s.topicId, () => []).add(s.confidenceRating!);
-    }
-  }
-
-  final Map<String, double> successRates = {};
-  topicRatings.forEach((topicId, ratings) {
-    successRates[topicId] = ratings.reduce((a, b) => a + b) / ratings.length;
-  });
-
-  final sorted = successRates.entries.toList()
-    ..sort((a, b) => a.value.compareTo(b.value));
-
-  return sorted.take(3).map((e) => e.key).toList();
-}
+import 'package:studeaze/core/providers/analytics_provider.dart';
 
 StudySession _session(String topicId, int confidence) => StudySession(
       id: 'session_${topicId}_$confidence',
@@ -33,9 +11,9 @@ StudySession _session(String topicId, int confidence) => StudySession(
     );
 
 void main() {
-  group('AnalyticsProvider — calculateWeakPoints', () {
+  group('AnalyticsProvider.computeWeakTopicIds', () {
     test('returns empty list for no sessions', () {
-      expect(calculateWeakPoints([]), isEmpty);
+      expect(AnalyticsProvider.computeWeakTopicIds([]), isEmpty);
     });
 
     test('identifies single weak topic', () {
@@ -44,7 +22,7 @@ void main() {
         _session('topicB', 5),
         _session('topicC', 5),
       ];
-      final weak = calculateWeakPoints(sessions);
+      final weak = AnalyticsProvider.computeWeakTopicIds(sessions);
       expect(weak.first, equals('topicA'));
     });
 
@@ -56,7 +34,7 @@ void main() {
         _session('t4', 5),
         _session('t5', 5),
       ];
-      final weak = calculateWeakPoints(sessions);
+      final weak = AnalyticsProvider.computeWeakTopicIds(sessions);
       expect(weak.length, lessThanOrEqualTo(3));
     });
 
@@ -64,10 +42,9 @@ void main() {
       final sessions = [
         _session('topicA', 1),
         _session('topicA', 5), // avg = 3
-        _session('topicB', 2), // avg = 2 — should be weaker
+        _session('topicB', 2), // avg = 2 — weaker
       ];
-      final weak = calculateWeakPoints(sessions);
-      // topicB (avg 2) should be weaker than topicA (avg 3)
+      final weak = AnalyticsProvider.computeWeakTopicIds(sessions);
       expect(weak.first, equals('topicB'));
     });
 
@@ -81,8 +58,33 @@ void main() {
           confidenceRating: null,
         ),
       ];
-      final weak = calculateWeakPoints(sessionsWithNull);
-      expect(weak, isEmpty);
+      expect(AnalyticsProvider.computeWeakTopicIds(sessionsWithNull), isEmpty);
+    });
+  });
+
+  group('AnalyticsProvider.computeSubjectMastery', () {
+    test('computes per-subject mastery isolated by subject topics', () {
+      final subjects = [
+        Subject(id: 'math', userId: 'u1', name: 'Math', colorHex: 'FFFFFF', isCustom: false),
+        Subject(id: 'bio', userId: 'u1', name: 'Bio', colorHex: 'FFFFFF', isCustom: false),
+      ];
+      final topicsBySubject = {
+        'math': [Topic(id: 'm1', subjectId: 'math', title: 'Algebra', estimatedMinutes: 30)],
+        'bio': [Topic(id: 'b1', subjectId: 'bio', title: 'Cells', estimatedMinutes: 30)],
+      };
+      final sessions = [
+        _session('m1', 5), // mastery = 1.0
+        _session('b1', 1), // mastery = 0.0
+      ];
+
+      final mastery = AnalyticsProvider.computeSubjectMastery(
+        subjects,
+        sessions,
+        topicsBySubject: topicsBySubject,
+      );
+
+      expect(mastery['math'], equals(1.0));
+      expect(mastery['bio'], equals(0.0));
     });
   });
 }

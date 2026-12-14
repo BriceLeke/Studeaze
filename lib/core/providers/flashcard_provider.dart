@@ -121,6 +121,7 @@ Keep questions challenging but concise.
       ));
     }
     await _repo.saveFlashcards(newCards);
+    await loadDueCards(userId);
   }
 
   /// Updates a card's SM-2 stats after a review.
@@ -148,6 +149,12 @@ Keep questions challenging but concise.
     
     await _repo.updateCard(card);
     _dueCards.removeWhere((c) => c.id == card.id);
+    notifyListeners();
+  }
+
+  void clear() {
+    _dueCards.clear();
+    _isGenerating = false;
     notifyListeners();
   }
 }

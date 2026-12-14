@@ -6,8 +6,10 @@ import 'package:percent_indicator/percent_indicator.dart';
 import '../../../core/providers/app_provider.dart';
 import '../../../core/providers/subject_provider.dart';
 import '../../../core/providers/schedule_provider.dart';
+import '../../../core/providers/analytics_provider.dart';
 import '../../../core/models/app_models.dart';
 import '../../../core/theme/app_theme.dart';
+import '../home/widgets/mastery_tree_widget.dart';
 
 class ProgressDashboard extends StatelessWidget {
   const ProgressDashboard({super.key});
@@ -17,8 +19,17 @@ class ProgressDashboard extends StatelessWidget {
     final appProv = context.watch<AppProvider>();
     final subjectProv = context.watch<SubjectProvider>();
     final scheduleProv = context.watch<ScheduleProvider>();
+    final analyticsProv = context.watch<AnalyticsProvider>();
     final user = appProv.currentUser;
     if (user == null) return const SizedBox();
+
+    if (!analyticsProv.statsLoaded) {
+      analyticsProv.loadStats(
+        user.id,
+        subjectProv.subjects,
+        topicsBySubject: subjectProv.topicsBySubject,
+      );
+    }
 
     final daysLeft = user.examDate?.difference(DateTime.now()).inDays;
 
@@ -29,11 +40,18 @@ class ProgressDashboard extends StatelessWidget {
         children: [
           _buildOverviewCard(subjectProv, scheduleProv, daysLeft),
           const SizedBox(height: 16),
-          _buildSyllabusCard(context, scheduleProv),
+          _buildSyllabusCard(context, scheduleProv, analyticsProv),
           const SizedBox(height: 16),
+          if (subjectProv.subjects.length >= 3) ...[
+            MasteryTreeWidget(
+              masteryData: analyticsProv.subjectMastery,
+              subjects: subjectProv.subjects,
+            ),
+            const SizedBox(height: 16),
+          ],
           _buildSubjectProgress(context, subjectProv, user.id),
           const SizedBox(height: 16),
-          _buildStudyStats(context, subjectProv, scheduleProv),
+          _buildStudyStats(context, subjectProv, scheduleProv, analyticsProv),
         ],
       ),
     );
@@ -138,8 +156,9 @@ class ProgressDashboard extends StatelessWidget {
       height: 36, width: 1, color: Colors.white24,
       margin: const EdgeInsets.symmetric(horizontal: 4));
 
-  Widget _buildSyllabusCard(BuildContext context, ScheduleProvider scheduleProv) {
-    final totalHours = '0.0'; // loaded lazily from AnalyticsProvider
+  Widget _buildSyllabusCard(
+      BuildContext context, ScheduleProvider scheduleProv, AnalyticsProvider analyticsProv) {
+    final totalHours = (analyticsProv.totalStudyMinutes / 60).toStringAsFixed(1);
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -273,7 +292,8 @@ class ProgressDashboard extends StatelessWidget {
     );
   }
 
-  Widget _buildStudyStats(BuildContext context, SubjectProvider subjectProv, ScheduleProvider scheduleProv) {
+  Widget _buildStudyStats(BuildContext context, SubjectProvider subjectProv, ScheduleProvider scheduleProv, AnalyticsProvider analyticsProv) {
+    final todayHours = (analyticsProv.todayStudyMinutes / 60).toStringAsFixed(1);
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -293,7 +313,7 @@ class ProgressDashboard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                  child: _quickStat('Today', '0.0 hrs',
+                  child: _quickStat('Today', '$todayHours hrs',
                       Icons.wb_sunny_outlined, AppColors.accent)),
               const SizedBox(width: 10),
               Expanded(
